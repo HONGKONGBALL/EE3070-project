@@ -132,6 +132,18 @@ GitHub Actions 会在每个 PR 和 main 的推送上运行。CI 只用模拟硬�
 | `tools/cane_demo_location.py` | 演示用的模拟位置（**演示时要说明位置是模拟的**） |
 | `distance_mac_viewer/` | macOS Chrome 测距与部件测试页：实时显示 TFmini-S 和两路超声波，测马达、蜂鸣器、灯和按键 |
 
+### iPhone 配套 App（Walk Nav）
+
+`navigation_24h/ios/` 是配套的 iPhone App（v1.5，显示名 "Walk Nav"，Bundle ID `hk.ee3070.NavigationCompanion`，iOS 17）。它可以不连盲杖、自己做语音步行导航：说 "Hey APT, take me to the nearest MTR station"，用 Apple 地图找地点和规划路线，逐段播报转向，走错方向会重新规划。界面和语音支持英语（默认）和普通话。转向规则（`Protocol/WalkGuide.swift`）和唤醒词匹配（`Protocol/VoiceCommands.swift`）分别移植自 `pi/cane/nav/navigator.py` 和 `pi/cane/vision/wake_word.py`，改动时两边要一起改。
+
+```bash
+swift test --package-path navigation_24h/ios --scratch-path /tmp/ios-build   # 纯逻辑测试（64 个）
+xcodebuild -project navigation_24h/ios/NavigationCompanion.xcodeproj -scheme NavigationCompanion \
+  -configuration Debug -destination 'generic/platform=iOS' DEVELOPMENT_TEAM=<你的 Team> build
+```
+
+云端目的地解析用的密钥从手机钥匙串读取，不在代码里。模拟器没有本机语音识别，麦克风路径只能在真机上测；演示盲杖时要关掉手机的监听，否则手机和盲杖会同时响应唤醒词。`navigation_24h/ios/README.md` 里蓝牙配对的部分对应另一个分支上的 ESP32 便携导航设备，main 上没有那部分代码。
+
 ---
 
 ## 测试记录里的数字
@@ -172,6 +184,7 @@ deploy/             systemd 服务模板
 tools/              提示音生成、手机配对、路线检查、演练、模型准备、回放验证
 tests/              pytest
 distance_mac_viewer/  macOS 测距与部件测试页
+navigation_24h/ios/   iPhone 配套 App（Walk Nav，Swift）
 docs/               设计、部署和验证记录
 ```
 

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string></array>
+    <key>CFBundleDisplayName</key><string>Walk Nav</string>
+    <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+    <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleURLTypes</key><array><dict>
+        <key>CFBundleURLName</key><string>$(PRODUCT_BUNDLE_IDENTIFIER).mac-location</string>
+        <key>CFBundleURLSchemes</key><array><string>ee3070-cane</string></array>
+    </dict></array>
+    <key>CFBundleShortVersionString</key><string>1.5</string>
+    <key>CFBundleVersion</key><string>6</string>
+    <key>LSRequiresIPhoneOS</key><true/>
+    <key>NSBluetoothAlwaysUsageDescription</key><string>Connects to the paired navigation device to send your walking position and receive navigation prompts.</string>
+    <key>NSLocationWhenInUseUsageDescription</key><string>Your iPhone's position is used to find places nearby and to guide you along a walking route.</string>
+    <key>NSMicrophoneUsageDescription</key><string>The microphone listens for "Hey APT" and for the destination you say. Audio is processed on this iPhone only.</string>
+    <key>NSSpeechRecognitionUsageDescription</key><string>What you say is turned into text on this iPhone to recognise the wake phrase, destinations and navigation commands.</string>
+    <key>NSLocalNetworkUsageDescription</key><string>Once you start sharing, your position is sent to the paired cane on the local network.</string>
+    <key>NSLocationAlwaysAndWhenInUseUsageDescription</key><string>While navigation or location sharing is running, your position keeps updating in the background and with the screen locked.</string>
+    <key>NSLocationTemporaryUsageDescriptionDictionary</key><dict>
+        <key>NavigationSession</key><string>Walking navigation needs your precise position to tell junctions and entrances apart.</string>
+    </dict>
+    <key>UIBackgroundModes</key><array><string>location</string><string>bluetooth-central</string><string>audio</string></array>
+    <key>UILaunchScreen</key><dict>
+        <key>UIColorName</key><string>LaunchBackground</string>
+    </dict>
+    <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array>
+    <key>UIApplicationSupportsIndirectInputEvents</key><true/>
+</dict></plist>
