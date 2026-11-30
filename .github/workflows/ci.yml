@@ -1,0 +1,43 @@
+name: CI
+
+# Step 2 of the workflow in docs/workflow.md: every pull request runs the whole test suite.
+# Step 3: the same suite runs again on main after a merge.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests
+    # "edited" also fires for a new title or description: only a new base branch needs another run.
+    if: github.event_name != 'pull_request' || github.event.action != 'edited' || github.event.changes.base
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install the package with everything the tests import
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[web,pi,vision,camera-v2,asr,sensevoice,assistant,test]" ruff
+
+      - name: Syntax errors and undefined names
+        run: python -m ruff check --select E9,F63,F7,F82 pi pico tools tests
+
+      - name: Test suite
+        run: python -m pytest -q
