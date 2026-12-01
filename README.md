@@ -1,118 +1,121 @@
-# APT · EE3070 智能盲杖
+# APT · EE3070 Smart White Cane
 
-CityU EE3070 课程项目（L01 · Group 7）。在一根普通折叠白手杖上装 Raspberry Pi 5、Raspberry Pi Pico H、测距传感器和一个摄像头，用语音和振动提醒前方障碍和路面危险。用户说一句话就能开始步行导航，也可以按键问"前面是什么"。
+**English** | [简体中文](README.zh-CN.md)
 
-> **当前状态**：课程演示原型。所有自动测试都用模拟硬件。实机只做过台架和短时检查，没有做过现场出行验收，也没有让视障用户实际使用过。下面的数字都来自 `docs/` 里的测试记录，适用范围见各文档。
+Course project for CityU EE3070 (L01 · Group 7). A standard folding white cane fitted with a Raspberry Pi 5, a Raspberry Pi Pico H, range sensors and a camera. It warns about obstacles and road hazards ahead through voice and vibration. One spoken sentence starts walking navigation, and a button press asks "what's in front of me?"
+
+> **Status**: a course demo prototype. All automated tests use simulated hardware. The real device has only had bench tests and short checks: no field trip acceptance, and no visually impaired user has used it. Every number below comes from a test record in `docs/`; see each document for its scope.
 
 ---
 
-## 它能做什么
+## What it does
 
-| 功能 | 怎么用 | 实现位置 |
+| Feature | How to use it | Where it lives |
 |---|---|---|
-| **语音唤醒** | 说"Hey APT"（嘿，阿帕次）唤醒，不用按键。识别整句转写后匹配唤醒词，没有用关键词模型 | `pi/cane/vision/wake_word.py`，[说明](docs/pi-voice-wake.md) |
-| **说目的地导航** | "Hey APT, take me to the nearest MTR station"。按 iPhone 的位置搜附近地点，读出最近 3 个，选定后按 **K1** 出发。逐段播报转向，走错方向会提示并重新规划 | `pi/cane/vision/destination_dialogue.py`，`pi/cane/nav/` |
-| **问前方（K4）** | 按 **K4** 或唤醒后提问，摄像头画面交给云端视觉模型回答 | `pi/cane/vision/wake_assistant.py`，[说明](docs/pi-k4-vision.md) |
-| **测距优先** | 问"前面能走吗"时，只要测距传感器读到近处有东西，就直接在本地回答"前方约 N 厘米有障碍"，不等云端。云端只回答看到了什么，不会说"可以走" | `wake_assistant.py` 里的 `_walkable_answer` |
-| **路面危险提醒** | 摄像头识别积水、坑洞或破损路面、楼梯，awareness 模式下还会提醒人群聚集 | `pi/cane/vision/`，[提醒规则](docs/v1-voice-alerts.md) |
-| **过马路交接** | 路线遇到过街点时让用户停下，自己判断后按 K1 再继续。盲杖**不判断**能不能过 | `pi/cane/nav/navigator.py` |
-| **唯一输出仲裁** | 所有语音和振动只走一个队列。安全提示可以打断导航句，朝向没确认时不发左右指令 | `pi/cane/arbiter.py` |
-| **Pico 看门狗** | Pi 每 0.5 s 发心跳，Pico 3 s 收不到就自己响蜂鸣器、振动 | `pico/main.py` |
+| **Voice wake** | Say "Hey APT" (or "嘿，阿帕次" in Mandarin); no button needed. The full transcript is matched against the wake phrase; there is no keyword-spotting model | `pi/cane/vision/wake_word.py`, [notes](docs/pi-voice-wake.md) |
+| **Spoken-destination navigation** | "Hey APT, take me to the nearest MTR station". Searches places near the iPhone's location, reads out the nearest 3, and starts once you press **K1**. Announces each turn; if you walk the wrong way it tells you and replans | `pi/cane/vision/destination_dialogue.py`, `pi/cane/nav/` |
+| **Ask what's ahead (K4)** | Press **K4**, or ask after waking it; the camera frame goes to a cloud vision model for the answer | `pi/cane/vision/wake_assistant.py`, [notes](docs/pi-k4-vision.md) |
+| **Range sensors first** | When you ask "can I walk forward?" and a range sensor reads something close, the cane answers locally, "obstacle about N cm ahead", without waiting for the cloud. The cloud only describes what it sees and never says "you can walk" | `_walkable_answer` in `wake_assistant.py` |
+| **Road hazard alerts** | The camera spots puddles, potholes or broken pavement, and stairs; in awareness mode it also warns about crowds | `pi/cane/vision/`, [alert rules](docs/v1-voice-alerts.md) |
+| **Crossing hand-off** | At a crossing on the route the cane asks you to stop, judge for yourself, then press K1 to continue. The cane **does not decide** whether it is safe to cross | `pi/cane/nav/navigator.py` |
+| **Single output arbiter** | All speech and vibration go through one queue. Safety prompts can cut into navigation sentences; no left/right instruction is given until heading is confirmed | `pi/cane/arbiter.py` |
+| **Pico watchdog** | The Pi sends a heartbeat every 0.5 s; if the Pico hears nothing for 3 s it sounds the buzzer and vibrates on its own | `pico/main.py` |
 
-支持英语和普通话，导航转向提示目前有英语和普通话两套。
+English and Mandarin are supported; navigation turn prompts come in both languages.
 
 ---
 
-## 硬件
+## Hardware
 
-| 部件 | 说明 |
+| Part | Notes |
 |---|---|
-| Raspberry Pi 5 | 主机，跑视觉、语音、导航和输出仲裁 |
-| Raspberry Pi Pico H（MicroPython） | 采集测距、读按键、驱动振动和蜂鸣器，与 Pi 经 USB 串口通信（JSON 行协议，约 20 帧/秒） |
-| 北醒 TFmini-S 激光测距 | Pico UART1（GP8/GP9），斜向下看前方地面 |
-| HC-SR04 超声波 × 2 | 装在盒子**左右两侧**，看左前方和右前方的障碍。见下方说明 |
-| Logitech C270 USB 摄像头 × 1 | 640×480，15 fps |
-| 按键 K1–K4 | Pico GP10–GP13 |
-| 振动马达、有源蜂鸣器、COB 灯 | Pico GP14（PWM）、GP16、GP15（PWM） |
-| 耳机 | AirPods（蓝牙）或 USB 耳机，经 PipeWire 输出，在预览页选择 |
-| 麦克风 | 耳机麦克风或 USB 麦克风 |
-| 定位 | 来自 iPhone Safari 页面（HTTPS），盲杖本身没有 GPS |
+| Raspberry Pi 5 | Main computer: vision, speech, navigation and output arbitration |
+| Raspberry Pi Pico H (MicroPython) | Reads range sensors and buttons, drives vibration and buzzer; talks to the Pi over USB serial (JSON lines, about 20 frames/s) |
+| Benewake TFmini-S lidar | Pico UART1 (GP8/GP9), angled down at the ground ahead |
+| HC-SR04 ultrasonic × 2 | Mounted on the **left and right** sides of the box, covering front-left and front-right obstacles. See the note below |
+| Logitech C270 USB camera × 1 | 640×480, 15 fps |
+| Buttons K1–K4 | Pico GP10–GP13 |
+| Vibration motor, active buzzer, COB light | Pico GP14 (PWM), GP16, GP15 (PWM) |
+| Earphones | AirPods (Bluetooth) or USB earphones via PipeWire, chosen on the preview page |
+| Microphone | Earphone mic or USB mic |
+| Location | From an iPhone Safari page (HTTPS); the cane has no GPS of its own |
 
-> **超声波命名与实物不一致**：两颗 HC-SR04 实际是左右安装，但代码沿用了早期"一颗朝前、一颗上仰看头部"的方案，名字还是 `front`/`up`（串口字段 `f`/`u`，Pi 侧 `front_m`/`up_m`）。`pi/cane/hazard.py` 里按"上仰"写的头部高度提醒（`obstacle_head`，1.2 m）与现在的装法不符，需要改成左右之前，不要把它当作头部高度检测。引脚：`front` 是 GP2/GP3，`up` 是 GP4/GP5（`pico/config.py`）。
+> **Ultrasonic naming does not match the hardware**: the two HC-SR04s are mounted left and right, but the code keeps the names from an early design with one sensor facing forward and one tilted up for head height: `front`/`up` (serial fields `f`/`u`, `front_m`/`up_m` on the Pi). The head-height warning in `pi/cane/hazard.py` (`obstacle_head`, 1.2 m) was written for the tilted-up sensor and does not match the current mounting; until it is changed to left/right, do not treat it as head-height detection. Pins: `front` is GP2/GP3, `up` is GP4/GP5 (`pico/config.py`).
 
-### 按键
+### Buttons
 
-| 键 | 短按 | 长按 |
+| Key | Short press | Long press |
 |---|---|---|
-| K1（ok） | 确认：出发、已对正、已自行判断过街 | 求助提示音（只在本地响，不对外发送） |
-| K2（dest） | 开始或结束说目的地 | 停止导航 |
-| K3（repeat） | 重复当前导航提示 | 切换语言 |
-| K4（mode） | 连上云端助手时问前方，否则开关 COB 灯 | 测试模式 |
+| K1 (ok) | Confirm: start, heading aligned, crossing judged by yourself | Help tone (local only, nothing is sent out) |
+| K2 (dest) | Start or end speaking a destination | Stop navigation |
+| K3 (repeat) | Repeat the current navigation prompt | Switch language |
+| K4 (mode) | Ask what's ahead when the cloud assistant is connected; otherwise toggle the COB light | Test mode |
 
 ---
 
-## 系统结构
+## System overview
 
 ```
-iPhone（开热点）── Safari 定位页（HTTPS 8443）──┐
-                                               ▼
+iPhone (hotspot) ── Safari location page (HTTPS 8443) ──┐
+                                                       ▼
 ┌────────────────────── Raspberry Pi 5 ──────────────────────┐
-│ python -m cane.vision.v2（集成服务，用户级 systemd）        │
-│  ├ 摄像头 → 路面危险 / 人群识别（本地模型，约 1 次/秒）       │
-│  ├ 唤醒 + 语音识别（SenseVoice）→ K2 目的地对话 / K4 问前方   │
-│  │                     └→ 云端视觉/对话模型（Grok，经网关） │
-│  ├ 导航（AMap / openrouteservice，可切换）+ 过街交接          │
-│  ├ 唯一输出仲裁 → PipeWire → AirPods / USB 耳机              │
-│  └ 预览与助手页 127.0.0.1:8000（/assistant/）               │
+│ python -m cane.vision.v2 (unified service, user systemd)   │
+│  ├ camera → road hazard / crowd detection (local, ~1/s)    │
+│  ├ wake + speech recognition (SenseVoice)                  │
+│  │     → K2 destination dialogue / K4 ask what's ahead     │
+│  │                  └→ cloud vision/chat model (Grok, gw)  │
+│  ├ navigation (AMap / openrouteservice) + crossing handoff │
+│  ├ single output arbiter → PipeWire → AirPods / USB        │
+│  └ preview & assistant page 127.0.0.1:8000 (/assistant/)   │
 └───────────────┬────────────────────────────────────────────┘
-                │ USB 串口（心跳、测距帧、按键、振动命令）
+                │ USB serial (heartbeat, range frames, keys, vibration)
 ┌───────────────▼──────────── Pico H ─────────────────────────┐
-│ TFmini-S · HC-SR04 ×2 · K1–K4 · 振动马达 · 蜂鸣器 · COB 灯 │
+│ TFmini-S · HC-SR04 ×2 · K1–K4 · motor · buzzer · COB light  │
 └─────────────────────────────────────────────────────────────┘
 ```
 
-语音回答用 Piper 本地合成。危险提醒和转向提示都是预先生成的本地 WAV，运行时不走网络 TTS。
+Spoken answers are synthesised locally with Piper. Hazard alerts and turn prompts are pre-generated local WAV files, so no network TTS is used at runtime.
 
 ---
 
-## 运行
+## Running it
 
-### 1. 安装
+### 1. Install
 
 ```bash
 python3 -m venv --system-site-packages .venv && . .venv/bin/activate
 pip install -e '.[camera-v2,assistant,iphone,sensevoice]'
 ```
 
-需要 Python ≥ 3.11。模型准备见 [地面模式安装](docs/pi-ground-local.md) 和 [K4 与 SenseVoice](docs/pi-k4-vision.md)。权重、WAV、视频和日志不入库。
+Requires Python ≥ 3.11. For model setup see [ground mode install](docs/pi-ground-local.md) and [K4 and SenseVoice](docs/pi-k4-vision.md). Weights, WAVs, videos and logs are not committed.
 
-### 2. 配置与密钥
+### 2. Configuration and secrets
 
-- `config/config.toml`：导航和传感器配置，从 `config/config.example.toml` 复制后修改。
-- `config/camera.unified.toml`：集成服务配置，从 `config/camera.v2.toml` 复制。要打开 `[navigation] enabled = true`，`[assistant]` 设为 `mode = "psyche_grok"`、`asr_backend = "sensevoice"`，`[distance] mode = "pico"`。
-- 密钥只放环境文件 `~/.config/smart-cane/psyche.env`（权限 600，模板见 `.env.example`），**不写进 TOML，也不入库**：
-  - `PSYCHE_API_KEY`、`PSYCHE_VISION_MODEL`、`PSYCHE_BASE_URL`：云端模型
-  - `AMAP_KEY`（内地）或 `ORS_KEY`（香港，openrouteservice）：地图
-- 地图服务在 `[nav] provider` 里选 `amap` 或 `ors`。高德 Key 查香港坐标会报错 10045，在香港要用 `ors`，见 [地图服务切换](docs/pi-map-provider.md)。
+- `config/config.toml`: navigation and sensor settings; copy from `config/config.example.toml` and edit.
+- `config/camera.unified.toml`: unified service settings; copy from `config/camera.v2.toml`. Set `[navigation] enabled = true`, set `[assistant]` to `mode = "psyche_grok"` and `asr_backend = "sensevoice"`, and set `[distance] mode = "pico"`.
+- Secrets go only in the env file `~/.config/smart-cane/psyche.env` (mode 600, template in `.env.example`), **never in TOML and never committed**:
+  - `PSYCHE_API_KEY`, `PSYCHE_VISION_MODEL`, `PSYCHE_BASE_URL`: cloud model
+  - `AMAP_KEY` (mainland China) or `ORS_KEY` (Hong Kong, openrouteservice): maps
+- Pick the map service with `[nav] provider` = `amap` or `ors`. An AMap key returns error 10045 for Hong Kong coordinates, so use `ors` in Hong Kong; see [map provider switch](docs/pi-map-provider.md).
 
-### 3. 启动
+### 3. Start
 
 ```bash
 python -m cane.vision.v2 --config config/camera.unified.toml --mode awareness
 ```
 
-部署时作为用户级服务 `smart-cane-camera.service` 运行，模板见 `deploy/camera-v2-user.service`。完整步骤见 [集成服务](docs/pi-unified.md)、[iPhone 配对](docs/pi5-iphone-navigation.md)、[云端网关部署](docs/pi-psyche-migration.md)、[耳机输出](docs/pi-audio-outputs.md)。
+In deployment it runs as the user service `smart-cane-camera.service`; the template is `deploy/camera-v2-user.service`. Full steps: [unified service](docs/pi-unified.md), [iPhone pairing](docs/pi5-iphone-navigation.md), [cloud gateway deployment](docs/pi-psyche-migration.md), [earphone output](docs/pi-audio-outputs.md).
 
-### 4. Pico 固件
+### 4. Pico firmware
 
 ```bash
 pip install mpremote
 mpremote cp pico/*.py :
 ```
 
-拷到 Pico 根目录，重启后运行 `main.py`。引脚表在 `pico/config.py`。
+Copy to the Pico root; `main.py` runs after a reset. The pin table is in `pico/config.py`.
 
-### 5. 测试
+### 5. Tests
 
 ```bash
 pip install -e '.[web,pi,vision,camera-v2,asr,sensevoice,assistant,test]' ruff
@@ -120,82 +123,84 @@ python -m pytest -q
 python -m ruff check --select E9,F63,F7,F82 pi pico tools tests
 ```
 
-GitHub Actions 会在每个 PR 和 main 的推送上运行。CI 只用模拟硬件，测不到音量、识别率、算力和实物接线，见 [开发流程](docs/workflow.md)。
+GitHub Actions runs these on every PR and every push to main. CI uses simulated hardware only and cannot test volume, recognition rate, compute load or real wiring; see [development workflow](docs/workflow.md).
 
-### 不连硬件的工具
+### Tools that need no hardware
 
-| 工具 | 用途 |
+| Tool | Purpose |
 |---|---|
-| `tools/cane_route_check.py` | 在真实路线上按每秒一个定位点模拟实时步行，逐条检查转向提示，并注入走错、定位跳变和回头走 |
-| `tools/cane_rehearsal.py` | 在电脑上走一遍 K1–K4 和唤醒流程 |
-| `tools/cane_voice_samples.py` | 本地网页录唤醒词样本，看 SenseVoice 转写和是否唤醒 |
-| `tools/cane_demo_location.py` | 演示用的模拟位置（**演示时要说明位置是模拟的**） |
-| `distance_mac_viewer/` | macOS Chrome 测距与部件测试页：实时显示 TFmini-S 和两路超声波，测马达、蜂鸣器、灯和按键 |
+| `tools/cane_route_check.py` | Simulates a real-time walk on a real route at one fix per second, checks every turn prompt, and injects wrong turns, location jumps and walking back |
+| `tools/cane_rehearsal.py` | Walks through K1–K4 and the wake flow on a computer |
+| `tools/cane_voice_samples.py` | Local web page to record wake-phrase samples and see the SenseVoice transcript and whether it wakes |
+| `tools/cane_demo_location.py` | Simulated location for demos (**say during a demo that the location is simulated**) |
+| `distance_mac_viewer/` | macOS Chrome page for range and parts testing: live TFmini-S and both ultrasonic readings; tests motor, buzzer, light and buttons |
 
-### iPhone 配套 App（Walk Nav）
+### iPhone companion app (Walk Nav)
 
-`navigation_24h/ios/` 是配套的 iPhone App（v1.5，显示名 "Walk Nav"，Bundle ID `hk.ee3070.NavigationCompanion`，iOS 17）。它可以不连盲杖、自己做语音步行导航：说 "Hey APT, take me to the nearest MTR station"，用 Apple 地图找地点和规划路线，逐段播报转向，走错方向会重新规划。界面和语音支持英语（默认）和普通话。转向规则（`Protocol/WalkGuide.swift`）和唤醒词匹配（`Protocol/VoiceCommands.swift`）分别移植自 `pi/cane/nav/navigator.py` 和 `pi/cane/vision/wake_word.py`，改动时两边要一起改。
+`navigation_24h/ios/` is the companion iPhone app (v1.5, display name "Walk Nav", bundle ID `hk.ee3070.NavigationCompanion`, iOS 17). It can do voice walking navigation on its own without the cane: say "Hey APT, take me to the nearest MTR station" and it uses Apple Maps to find the place and plan the route, announces each turn, and replans if you walk the wrong way. UI and speech support English (default) and Mandarin. The turn rules (`Protocol/WalkGuide.swift`) and wake-phrase matching (`Protocol/VoiceCommands.swift`) are ported from `pi/cane/nav/navigator.py` and `pi/cane/vision/wake_word.py`; change both sides together.
 
 ```bash
-swift test --package-path navigation_24h/ios --scratch-path /tmp/ios-build   # 纯逻辑测试（64 个）
+swift test --package-path navigation_24h/ios --scratch-path /tmp/ios-build   # pure logic tests (64)
 xcodebuild -project navigation_24h/ios/NavigationCompanion.xcodeproj -scheme NavigationCompanion \
-  -configuration Debug -destination 'generic/platform=iOS' DEVELOPMENT_TEAM=<你的 Team> build
+  -configuration Debug -destination 'generic/platform=iOS' DEVELOPMENT_TEAM=<your team> build
 ```
 
-云端目的地解析用的密钥从手机钥匙串读取，不在代码里。模拟器没有本机语音识别，麦克风路径只能在真机上测；演示盲杖时要关掉手机的监听，否则手机和盲杖会同时响应唤醒词。`navigation_24h/ios/README.md` 里蓝牙配对的部分对应另一个分支上的 ESP32 便携导航设备，main 上没有那部分代码。
+The key for cloud destination parsing is read from the phone's Keychain, not from the code. The simulator has no on-device speech recognition, so the microphone path can only be tested on a real phone. When demoing the cane, turn off listening on the phone, or the phone and the cane will both answer the wake phrase. The Bluetooth pairing part of `navigation_24h/ios/README.md` belongs to an ESP32 portable navigation device on another branch; that code is not on main.
 
 ---
 
-## 测试记录里的数字
+## Numbers from the test records
 
-| 项目 | 结果 | 来源 |
+| Item | Result | Source |
 |---|---|---|
-| "Hey APT" 唤醒 | 一位组员录的 99 条唤醒样本里 90 条唤醒；3 条普通录音和 81 句日常句子里误唤醒 0 次 | [pi-voice-wake.md](docs/pi-voice-wake.md) |
-| 模拟实时步行 | 每秒一个定位点在真实路线上走，发现 4 个问题并已修复：走错方向没提示、重新规划后长时间无声、首次定位打断语音、距离取整 | 提交 `e2ac572`，工具 `tools/cane_route_check.py` |
-| Pi 实机预览 | 预览约 11.6 FPS，采集 14.9 FPS；路面各检测约 1 次/秒；59.3 °C，无降频 | [pi-deployment-20261103.md](docs/pi-deployment-20261103.md) |
-| K4 云端问答 | 云端视觉单次 6.4–13.0 s，从按键到开始回答约 18 s（Pi 5 + AirPods Pro，2026-11-23） | [pi-k4-vision.md](docs/pi-k4-vision.md) |
+| "Hey APT" wake | 90 of 99 wake samples recorded by one team member woke it; 0 false wakes across 3 ordinary recordings and 81 everyday sentences | [pi-voice-wake.md](docs/pi-voice-wake.md) |
+| Simulated real-time walk | One fix per second on real routes; found and fixed 4 problems: no prompt when walking the wrong way, long silence after a replan, first fix cutting into speech, distance rounding | commit `e2ac572`, tool `tools/cane_route_check.py` |
+| Pi on-device preview | Preview about 11.6 FPS, capture 14.9 FPS; each road check about once per second; 59.3 °C, no throttling | [pi-deployment-20261103.md](docs/pi-deployment-20261103.md) |
+| K4 cloud Q&A | Cloud vision 6.4–13.0 s per call; about 18 s from button press to the start of the answer (Pi 5 + AirPods Pro, 2026-11-23) | [pi-k4-vision.md](docs/pi-k4-vision.md) |
 
 ---
 
-## 已知限制
+## Known limitations
 
-- **没有做过视障用户测试**，也没有现场出行验收。视觉部分已知有积水提醒偏晚、混合视频里的坑洞误报、楼梯重复提醒、俯拍人群漏检；楼梯验收未通过，见 [楼梯验收](docs/pi-stair-acceptance-results-20261030.md)。
-- **盲杖没有 GPS**，位置来自手机，在小场地内转向提示不可靠。
-- **盲杖不判断能不能过马路**，也不会说"可以走"。
-- 唤醒率只用一位组员的声音测过，Pi 上常开监听的 CPU 占用没有测。麦克风会收进旁人的说话声。
-- 云端问答要等 10 秒以上。AirPods 开机后不会自动重连，需要手动 `bluetoothctl connect`。
-- openrouteservice 没有在 Pi 上配合真实手机在香港实测过。
-- 超声波的代码命名与实物装法不一致，见上文硬件部分。
+- **No testing with visually impaired users** and no field trip acceptance. Known vision issues: late puddle alerts, pothole false positives in mixed video, repeated stair alerts, missed crowds in top-down shots; stair acceptance did not pass, see [stair acceptance](docs/pi-stair-acceptance-results-20261030.md).
+- **The cane has no GPS**; location comes from the phone, and turn prompts are unreliable in small areas.
+- **The cane does not decide whether it is safe to cross a road**, and never says "you can walk".
+- The wake rate was measured with one team member's voice only; CPU load of always-on listening on the Pi was not measured. The microphone also picks up nearby people talking.
+- Cloud answers take more than 10 seconds. AirPods do not reconnect automatically after power-on and need a manual `bluetoothctl connect`.
+- openrouteservice has not been tested on the Pi with a real phone in Hong Kong.
+- The ultrasonic names in code do not match how they are mounted; see the hardware section above.
 
 ---
 
-## 目录
+## Layout
 
 ```
-pi/cane/            Pi 端 Python 包
-  vision/           集成服务 v2、路面与人群识别、唤醒、云端助手、目的地对话、耳机输出
-  nav/              地图服务（amap / ors / google）、导航器
-  voice/            早期 python -m cane 用的录音、识别、预设目的地
-  web/              诊断网页、iPhone 定位页与配对
-  arbiter.py …      输出仲裁、危险评估、状态机、Pico 链路、提示句目录
-pico/               Pico MicroPython 固件（引脚、超声波、TFmini、按键、输出、协议）
-config/             配置示例（TOML）、场景与模型清单
-deploy/             systemd 服务模板
-tools/              提示音生成、手机配对、路线检查、演练、模型准备、回放验证
+pi/cane/            Python package for the Pi
+  vision/           unified service v2, road and crowd detection, wake, cloud assistant, destination dialogue, earphone output
+  nav/              map providers (amap / ors / google), navigator
+  voice/            recording, recognition and preset destinations for the early python -m cane
+  web/              diagnostics page, iPhone location page and pairing
+  arbiter.py …      output arbiter, hazard assessment, state machine, Pico link, prompt catalogue
+pico/               Pico MicroPython firmware (pins, ultrasonic, TFmini, buttons, outputs, protocol)
+config/             config examples (TOML), scene and model lists
+deploy/             systemd service templates
+tools/              prompt generation, phone pairing, route check, rehearsal, model setup, replay checks
 tests/              pytest
-distance_mac_viewer/  macOS 测距与部件测试页
-navigation_24h/ios/   iPhone 配套 App（Walk Nav，Swift）
-docs/               设计、部署和验证记录
+distance_mac_viewer/  macOS range and parts test page
+navigation_24h/ios/   iPhone companion app (Walk Nav, Swift)
+docs/               design, deployment and validation records
 ```
 
-还有一条早期入口 `python -m cane`（`deploy/cane.service`），是 10 月方案里的独立导航和传感器控制器，代码里保留着双摄像头深度等部分，现在的集成服务没有用到这些。
+There is also an early entry point, `python -m cane` (`deploy/cane.service`): the standalone navigation and sensor controller from the October design. Its code still contains parts such as dual-camera depth that the current unified service does not use.
 
-## 文档
+## Documentation
 
-- 当前：[集成服务](docs/pi-unified.md) · [语音唤醒](docs/pi-voice-wake.md) · [K4 问前方](docs/pi-k4-vision.md)（其中"可以走/不可以走"一节已过时，以代码为准） · [K2 目的地对话](docs/pi-grok-destination.md) · [地图服务切换](docs/pi-map-provider.md) · [iPhone 配对](docs/pi5-iphone-navigation.md) · [云端网关部署](docs/pi-psyche-migration.md) · [耳机输出](docs/pi-audio-outputs.md) · [开发流程](docs/workflow.md)
-- 视觉：[最新实机部署](docs/pi-deployment-20261103.md) · [提醒规则](docs/v1-voice-alerts.md) · [人群判定](docs/crowd-grouping-fix.md) · [四段视频综合测试](docs/comprehensive-video-round-20261103.md) · [地面模式](docs/pi-ground-local.md)
-- 历史：[2026-10-08 原方案、预算与硬件清单](docs/plan-20261008.md)
+Most documents in `docs/` are written in Chinese.
 
-## 许可
+- Current: [unified service](docs/pi-unified.md) · [voice wake](docs/pi-voice-wake.md) · [K4 ask what's ahead](docs/pi-k4-vision.md) (its "can walk / can't walk" section is out of date; the code is authoritative) · [K2 destination dialogue](docs/pi-grok-destination.md) · [map provider switch](docs/pi-map-provider.md) · [iPhone pairing](docs/pi5-iphone-navigation.md) · [cloud gateway deployment](docs/pi-psyche-migration.md) · [earphone output](docs/pi-audio-outputs.md) · [development workflow](docs/workflow.md)
+- Vision: [latest on-device deployment](docs/pi-deployment-20261103.md) · [alert rules](docs/v1-voice-alerts.md) · [crowd grouping](docs/crowd-grouping-fix.md) · [four-video combined test](docs/comprehensive-video-round-20261103.md) · [ground mode](docs/pi-ground-local.md)
+- History: [2026-10-08 original plan, budget and hardware list](docs/plan-20261008.md)
 
-MIT，见 `LICENSE`。
+## License
+
+MIT, see `LICENSE`.
